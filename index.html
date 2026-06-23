@@ -1,0 +1,527 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>SENTINEL · ФОКУС-СТРАЖ</title>
+<style>
+  :root{
+    --bg:#070B07; --bg2:#0A0E0A; --panel:#0d130d; --line:#16321f;
+    --green:#00FF88; --green-dim:#1DB954; --text:#E8FFE8; --muted:#5f7a64;
+    --amber:#FFB020; --red:#FF2D55;
+    --mono:'SF Mono',ui-monospace,'JetBrains Mono',Menlo,Consolas,monospace;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{height:100%}
+  body{
+    background:radial-gradient(1200px 800px at 70% -10%, #0c170f 0%, var(--bg) 55%);
+    color:var(--text); font-family:var(--mono); overflow:hidden;
+    -webkit-font-smoothing:antialiased;
+  }
+  /* ===== ALERT FLASH OVERLAY ===== */
+  #flash{
+    position:fixed; inset:0; pointer-events:none; z-index:50;
+    box-shadow:inset 0 0 0 0 var(--red); opacity:0; transition:opacity .15s;
+  }
+  #flash.on{
+    opacity:1; animation:redpulse 1s infinite;
+    background:radial-gradient(120% 120% at 50% 50%, transparent 55%, rgba(255,45,85,.28) 100%);
+  }
+  @keyframes redpulse{
+    0%,100%{box-shadow:inset 0 0 90px 8px rgba(255,45,85,.55)}
+    50%{box-shadow:inset 0 0 160px 26px rgba(255,45,85,.9)}
+  }
+  /* ===== LAYOUT ===== */
+  .app{display:grid; grid-template-columns: 1.55fr 1fr; grid-template-rows:auto 1fr; height:100vh; gap:14px; padding:14px}
+  header{grid-column:1/3; display:flex; align-items:center; justify-content:space-between;
+    border:1px solid var(--line); border-radius:12px; padding:12px 18px; background:linear-gradient(90deg,#0b110b,#0a0e0a)}
+  .brand{display:flex; align-items:center; gap:14px}
+  .logo{width:34px;height:34px;border:1px solid var(--green);border-radius:8px;display:grid;place-items:center;
+    box-shadow:0 0 18px rgba(0,255,136,.25) inset, 0 0 12px rgba(0,255,136,.15)}
+  .logo b{color:var(--green);font-size:18px}
+  .brand h1{font-size:15px;letter-spacing:3px;font-weight:600}
+  .brand small{display:block;color:var(--muted);font-size:10px;letter-spacing:2px;margin-top:2px}
+  .hstat{display:flex;gap:26px;align-items:center}
+  .hstat .k{font-size:10px;color:var(--muted);letter-spacing:1px}
+  .hstat .v{font-size:18px;font-weight:700}
+  .pill{padding:5px 12px;border-radius:20px;border:1px solid var(--line);font-size:11px;letter-spacing:1px;display:flex;gap:8px;align-items:center}
+  .dot{width:8px;height:8px;border-radius:50%;background:var(--muted);box-shadow:0 0 8px currentColor}
+  .dot.live{background:var(--green);color:var(--green);animation:blink 1.4s infinite}
+  @keyframes blink{50%{opacity:.35}}
+
+  /* ===== VIDEO PANEL ===== */
+  .stage{position:relative;border:1px solid var(--line);border-radius:14px;overflow:hidden;background:#000}
+  #video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transform:scaleX(-1)}
+  #overlay{position:absolute;inset:0;width:100%;height:100%}
+  .scan{position:absolute;inset:0;pointer-events:none;
+    background:linear-gradient(rgba(0,255,136,.04) 1px,transparent 1px);background-size:100% 3px;
+    mix-blend-mode:screen}
+  .corner{position:absolute;width:26px;height:26px;border:2px solid var(--green);opacity:.6}
+  .corner.tl{top:12px;left:12px;border-right:0;border-bottom:0}
+  .corner.tr{top:12px;right:12px;border-left:0;border-bottom:0}
+  .corner.bl{bottom:12px;left:12px;border-right:0;border-top:0}
+  .corner.br{bottom:12px;right:12px;border-left:0;border-top:0}
+  .vbadge{position:absolute;left:14px;bottom:14px;display:flex;gap:8px;flex-wrap:wrap;max-width:80%}
+  .tag{font-size:10px;letter-spacing:1px;padding:4px 9px;border-radius:6px;border:1px solid var(--line);
+    background:rgba(0,0,0,.55);backdrop-filter:blur(4px)}
+  .tag.bad{border-color:var(--red);color:#ffd0d8;background:rgba(255,45,85,.12)}
+  .tag.warn{border-color:var(--amber);color:#ffe7bd;background:rgba(255,176,32,.1)}
+  .verdict{position:absolute;top:14px;left:50%;transform:translateX(-50%);
+    font-size:13px;letter-spacing:3px;font-weight:700;padding:8px 18px;border-radius:8px;
+    border:1px solid var(--green);color:var(--green);background:rgba(0,0,0,.5);backdrop-filter:blur(4px);
+    transition:.2s}
+  .verdict.bad{border-color:var(--red);color:#ff8fa3}
+  .verdict.warn{border-color:var(--amber);color:var(--amber)}
+
+  /* big focus ring bottom-right of stage */
+  .ringwrap{position:absolute;right:16px;top:16px;width:96px;height:96px}
+  .ringwrap .lbl{position:absolute;inset:0;display:grid;place-items:center;text-align:center}
+  .ringwrap .lbl b{font-size:22px;display:block}
+  .ringwrap .lbl span{font-size:9px;color:var(--muted);letter-spacing:1px}
+
+  /* ===== SIDE PANEL ===== */
+  .side{display:flex;flex-direction:column;gap:14px;overflow:hidden}
+  .card{border:1px solid var(--line);border-radius:14px;background:var(--panel);padding:14px}
+  .card h2{font-size:11px;letter-spacing:2px;color:var(--muted);margin-bottom:12px;display:flex;justify-content:space-between;align-items:center}
+  .det{display:flex;flex-direction:column;gap:9px}
+  .row{display:flex;align-items:center;gap:10px}
+  .row .name{width:120px;font-size:11px;letter-spacing:.5px}
+  .bar{flex:1;height:8px;border-radius:6px;background:#0a140d;overflow:hidden;border:1px solid #10241a}
+  .bar i{display:block;height:100%;width:0%;background:linear-gradient(90deg,var(--green-dim),var(--green));transition:width .25s, background .25s}
+  .row .pct{width:42px;text-align:right;font-size:11px;color:var(--muted)}
+  .row.alarm .bar i{background:linear-gradient(90deg,#a31228,var(--red))}
+  .row.alarm .name{color:#ff9fb0}
+
+  .controls{display:flex;flex-direction:column;gap:14px}
+  .ctl label{font-size:10px;color:var(--muted);letter-spacing:1px;display:flex;justify-content:space-between;margin-bottom:6px}
+  .ctl label b{color:var(--green)}
+  input[type=range]{-webkit-appearance:none;width:100%;height:4px;border-radius:4px;background:#13271b;outline:none}
+  input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:16px;height:16px;border-radius:50%;
+    background:var(--green);cursor:pointer;box-shadow:0 0 10px rgba(0,255,136,.6)}
+
+  .feed{flex:1;overflow-y:auto;display:flex;flex-direction:column;gap:8px;min-height:80px}
+  .feed::-webkit-scrollbar{width:6px}.feed::-webkit-scrollbar-thumb{background:#1c3a28;border-radius:6px}
+  .ev{border:1px solid var(--line);border-radius:9px;padding:8px 10px;display:flex;gap:10px;align-items:flex-start;
+    animation:slidein .3s ease}
+  @keyframes slidein{from{opacity:0;transform:translateY(-6px)}}
+  .ev .ico{width:26px;height:26px;border-radius:6px;display:grid;place-items:center;font-size:13px;flex:none}
+  .ev.bad .ico{background:rgba(255,45,85,.12);border:1px solid var(--red)}
+  .ev.warn .ico{background:rgba(255,176,32,.1);border:1px solid var(--amber)}
+  .ev.ok .ico{background:rgba(0,255,136,.1);border:1px solid var(--green-dim)}
+  .ev .txt{flex:1}.ev .txt b{font-size:12px}.ev .txt p{font-size:10px;color:var(--muted);margin-top:2px;line-height:1.4}
+  .ev .ts{font-size:9px;color:var(--muted);white-space:nowrap}
+  .ev img{width:54px;height:40px;object-fit:cover;border-radius:5px;border:1px solid var(--line);cursor:pointer}
+
+  .btns{display:flex;gap:10px;margin-top:4px}
+  button{flex:1;font-family:var(--mono);font-size:11px;letter-spacing:1px;padding:11px;border-radius:9px;cursor:pointer;
+    background:var(--green);color:#062012;border:0;font-weight:700;transition:.15s}
+  button:hover{box-shadow:0 0 18px rgba(0,255,136,.5)}
+  button.ghost{background:transparent;color:var(--text);border:1px solid var(--line)}
+  button:disabled{opacity:.4;cursor:not-allowed;box-shadow:none}
+
+  .metrics{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+  .metric{border:1px solid var(--line);border-radius:10px;padding:10px;text-align:center}
+  .metric b{font-size:20px;display:block}.metric span{font-size:9px;color:var(--muted);letter-spacing:1px}
+
+  /* boot overlay */
+  #boot{position:fixed;inset:0;background:var(--bg);z-index:100;display:grid;place-items:center;text-align:center;transition:opacity .5s}
+  #boot.hide{opacity:0;pointer-events:none}
+  #boot .b{max-width:520px;padding:30px}
+  #boot h1{font-size:20px;letter-spacing:6px;color:var(--green);margin-bottom:8px}
+  #boot p{color:var(--muted);font-size:12px;line-height:1.7;margin-bottom:22px;letter-spacing:.5px}
+  #boot .log{text-align:left;font-size:11px;color:var(--green-dim);min-height:60px;margin-bottom:18px}
+  .lightbox{position:fixed;inset:0;background:rgba(0,0,0,.85);z-index:120;display:none;place-items:center;cursor:zoom-out}
+  .lightbox img{max-width:80%;max-height:80%;border:1px solid var(--green);border-radius:8px}
+  @media (max-width:1000px){.app{grid-template-columns:1fr;grid-template-rows:auto auto auto}.stage{height:42vh}header{flex-direction:column;gap:10px}.hstat{gap:16px}}
+</style>
+</head>
+<body>
+<div id="flash"></div>
+
+<!-- BOOT / START -->
+<div id="boot">
+  <div class="b">
+    <div class="logo" style="margin:0 auto 18px;width:54px;height:54px"><b style="font-size:28px">◉</b></div>
+    <h1>SENTINEL</h1>
+    <p>ФОКУС-СТРАЖ · локальный модуль компьютерного зрения<br/>
+       478-точечный анализ лица, взгляда и поворота головы.<br/>
+       Всё считается прямо в браузере — видео никуда не уходит.</p>
+    <div class="log" id="bootlog"></div>
+    <button id="startBtn">▶ ВКЛЮЧИТЬ КАМЕРУ И ЗАПУСТИТЬ</button>
+    <p style="margin-top:16px;font-size:10px">Нажми и разреши доступ к камере. Когда отвлечёшься — экран замигает красным.</p>
+  </div>
+</div>
+
+<div class="lightbox" id="lightbox"><img id="lbimg" src=""/></div>
+
+<div class="app">
+  <header>
+    <div class="brand">
+      <div class="logo"><b>◉</b></div>
+      <div><h1>SENTINEL</h1><small>FOCUS WATCH · CV ENGINE v1.0</small></div>
+    </div>
+    <div class="hstat">
+      <div><div class="k">FOCUS SCORE</div><div class="v" id="hFocus" style="color:var(--green)">—</div></div>
+      <div><div class="k">RISK</div><div class="v" id="hRisk">—</div></div>
+      <div><div class="k">FLAGS</div><div class="v" id="hFlags">0</div></div>
+      <div class="pill"><span class="dot" id="liveDot"></span><span id="liveTxt">OFFLINE</span></div>
+    </div>
+  </header>
+
+  <!-- VIDEO -->
+  <div class="stage">
+    <video id="video" autoplay playsinline muted></video>
+    <canvas id="overlay"></canvas>
+    <div class="scan"></div>
+    <div class="corner tl"></div><div class="corner tr"></div><div class="corner bl"></div><div class="corner br"></div>
+    <div class="verdict" id="verdict">ОЖИДАНИЕ</div>
+    <svg class="ringwrap" viewBox="0 0 100 100">
+      <circle cx="50" cy="50" r="42" fill="none" stroke="#11241a" stroke-width="7"/>
+      <circle id="ring" cx="50" cy="50" r="42" fill="none" stroke="var(--green)" stroke-width="7"
+        stroke-linecap="round" stroke-dasharray="264" stroke-dashoffset="264" transform="rotate(-90 50 50)"
+        style="transition:stroke-dashoffset .3s, stroke .3s"/>
+    </svg>
+    <div class="ringwrap" style="pointer-events:none"><div class="lbl"><b id="ringTxt">0</b><span>ВНИМАНИЕ</span></div></div>
+    <div class="vbadge" id="vbadge"></div>
+  </div>
+
+  <!-- SIDE -->
+  <div class="side">
+    <div class="card">
+      <h2>ДЕТЕКТОРЫ · REAL-TIME <span id="subjCnt" style="color:var(--green)">SUBJECT-01</span></h2>
+      <div class="det" id="detectors"></div>
+    </div>
+
+    <div class="card">
+      <h2>ЧУВСТВИТЕЛЬНОСТЬ</h2>
+      <div class="controls">
+        <div class="ctl"><label>Порог тревоги (сек отвлечения) <b id="vDelay">1.5s</b></label>
+          <input type="range" id="sDelay" min="0.3" max="5" step="0.1" value="1.5"></div>
+        <div class="ctl"><label>Допустимое отклонение взгляда/головы <b id="vTol">средне</b></label>
+          <input type="range" id="sTol" min="0" max="100" step="1" value="50"></div>
+        <div class="btns">
+          <button class="ghost" id="soundBtn">🔊 ЗВУК: ВКЛ</button>
+          <button class="ghost" id="resetBtn">⟳ СБРОС СЕССИИ</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="card" style="flex:1;display:flex;flex-direction:column;overflow:hidden">
+      <h2>ЛЕНТА СОБЫТИЙ · ДОКАЗАТЕЛЬСТВА</h2>
+      <div class="feed" id="feed"></div>
+    </div>
+
+    <div class="card">
+      <h2>МЕТРИКИ СЕССИИ</h2>
+      <div class="metrics">
+        <div class="metric"><b id="mTime">00:00</b><span>ВРЕМЯ</span></div>
+        <div class="metric"><b id="mFocusPct" style="color:var(--green)">100%</b><span>СФОКУСИРОВАН</span></div>
+        <div class="metric"><b id="mDistract" style="color:var(--amber)">0</b><span>ОТВЛЕЧЕНИЙ</span></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script type="module">
+import { FaceLandmarker, FilesetResolver } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.12";
+
+const $ = s=>document.querySelector(s);
+const bootlog = $("#bootlog");
+function blog(t){ bootlog.innerHTML += `&gt; ${t}<br/>`; }
+
+// ---------- STATE ----------
+const S = {
+  running:false, sound:true,
+  focus:100,                 // 0..100 instant attention
+  score:0,                   // smoothed focus score for HUD
+  away:false, awayStart:0,   // currently looking away?
+  alerting:false,
+  sessionStart:0, focusedMs:0, totalMs:0, lastT:0,
+  distractions:0, flags:0, lastFlagType:"",
+  delaySec:1.5, tol:0.5,
+  // detector instantaneous values 0..1 (1 = good/present)
+  d:{ presence:1, gaze:1, head:1, stability:1 },
+};
+
+// ---------- DETECTOR UI ----------
+const DETS=[
+  {key:"presence", name:"Присутствие лица"},
+  {key:"gaze",     name:"Направление взгляда"},
+  {key:"head",     name:"Поворот головы"},
+  {key:"stability",name:"Стабильность фокуса"},
+];
+const detBox=$("#detectors");
+DETS.forEach(d=>{
+  detBox.insertAdjacentHTML("beforeend",
+   `<div class="row" id="row-${d.key}"><div class="name">${d.name}</div>
+      <div class="bar"><i id="bar-${d.key}"></i></div><div class="pct" id="pct-${d.key}">—</div></div>`);
+});
+
+// ---------- VIDEO / CV ----------
+const video=$("#video"), overlay=$("#overlay"), octx=overlay.getContext("2d");
+let landmarker=null, raf=null;
+
+async function initCV(){
+  blog("загрузка WASM-рантайма…");
+  const fileset = await FilesetResolver.forVisionTasks(
+    "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.12/wasm");
+  blog("загрузка модели face_landmarker…");
+  landmarker = await FaceLandmarker.createFromOptions(fileset,{
+    baseOptions:{ modelAssetPath:
+      "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task",
+      delegate:"GPU" },
+    runningMode:"VIDEO", numFaces:1,
+    outputFaceBlendshapes:true, outputFacialTransformationMatrixes:true,
+  });
+  blog("модель готова ✓");
+}
+
+async function startCam(){
+  blog("запрос доступа к камере…");
+  const stream = await navigator.mediaDevices.getUserMedia({ video:{ width:1280, height:720, facingMode:"user" }, audio:false });
+  video.srcObject = stream;
+  await new Promise(r=> video.onloadedmetadata = r);
+  await video.play();
+  overlay.width=video.videoWidth; overlay.height=video.videoHeight;
+  blog("камера активна ✓");
+}
+
+// landmark helpers
+const get=(lm,i)=>lm[i];
+const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
+
+function analyze(res){
+  // ---- presence ----
+  if(!res.faceLandmarks || res.faceLandmarks.length===0){
+    S.d.presence=0; S.d.gaze=0; S.d.head=0;
+    return { ok:false, reason:"Лицо не обнаружено в кадре" };
+  }
+  S.d.presence=1;
+  const lm=res.faceLandmarks[0];
+
+  // ---- HEAD POSE via face geometry ----
+  // yaw: nose tip(1) horizontal position between cheeks (234 left,454 right)
+  const L=get(lm,234), R=get(lm,454), nose=get(lm,1), top=get(lm,10), chin=get(lm,152);
+  const yawRatio = (nose.x - L.x)/((R.x - L.x)||1e-6);      // ~0.5 centered
+  const pitchRatio = (nose.y - top.y)/((chin.y - top.y)||1e-6); // ~0.45 looking straight
+  const yawDev = Math.abs(yawRatio-0.5);     // 0 good .. .5 bad
+  const pitchDev = Math.abs(pitchRatio-0.42);
+  // tolerance: slider widens/narrows accepted band
+  const tol = S.tol; // 0..1
+  const yawBand = 0.10 + tol*0.14;   // 0.10..0.24
+  const pitBand = 0.10 + tol*0.16;
+  const headBad = yawDev>yawBand || pitchDev>pitBand;
+  S.d.head = Math.max(0, 1 - Math.max(yawDev/ (yawBand*1.6), pitchDev/(pitBand*1.6)));
+
+  // ---- GAZE via blendshapes ----
+  let gazeBad=false, gazeScore=1;
+  if(res.faceBlendshapes && res.faceBlendshapes[0]){
+    const bs={}; res.faceBlendshapes[0].categories.forEach(c=>bs[c.categoryName]=c.score);
+    const horiz=Math.max(bs.eyeLookOutLeft||0,bs.eyeLookInLeft||0,bs.eyeLookOutRight||0,bs.eyeLookInRight||0);
+    const vert =Math.max(bs.eyeLookDownLeft||0,bs.eyeLookDownRight||0,bs.eyeLookUpLeft||0,bs.eyeLookUpRight||0);
+    const blink=Math.max(bs.eyeBlinkLeft||0,bs.eyeBlinkRight||0);
+    const gaze=Math.max(horiz,vert);
+    const gazeBand = 0.45 + tol*0.4; // 0.45..0.85
+    gazeBad = gaze>gazeBand && blink<0.5;
+    gazeScore = Math.max(0, 1 - gaze/gazeBand);
+  }
+  S.d.gaze = gazeScore;
+
+  // ---- draw + reasons ----
+  drawFace(lm, headBad||gazeBad);
+  let reason=null;
+  if(headBad){
+    if(yawDev>yawBand) reason = yawRatio<0.5 ? "Голова повёрнута вправо" : "Голова повёрнута влево";
+    else reason = pitchRatio>0.42 ? "Голова опущена вниз" : "Голова поднята вверх";
+  } else if(gazeBad){
+    reason="Взгляд уведён в сторону от экрана";
+  }
+  return { ok:!headBad && !gazeBad, reason };
+}
+
+function drawFace(lm,bad){
+  octx.clearRect(0,0,overlay.width,overlay.height);
+  const W=overlay.width,H=overlay.height;
+  // bounding box from landmark extremes
+  let minx=1,miny=1,maxx=0,maxy=0;
+  for(const p of lm){ if(p.x<minx)minx=p.x; if(p.y<miny)miny=p.y; if(p.x>maxx)maxx=p.x; if(p.y>maxy)maxy=p.y; }
+  // mirror X to match scaleX(-1) video
+  const bx=(1-maxx)*W, by=miny*H, bw=(maxx-minx)*W, bh=(maxy-miny)*H;
+  const col = bad? getCss('--red') : getCss('--green');
+  octx.save();
+  // mesh dots
+  octx.fillStyle = bad? "rgba(255,45,85,.55)":"rgba(0,255,136,.5)";
+  for(let i=0;i<lm.length;i+=4){ const p=lm[i]; octx.fillRect((1-p.x)*W-0.5,p.y*H-0.5,1.6,1.6); }
+  // box
+  octx.strokeStyle=col; octx.lineWidth=2; octx.shadowColor=col; octx.shadowBlur=12;
+  const pad=18;
+  roundRect(octx,bx-pad,by-pad*1.4,bw+pad*2,bh+pad*2.2,10); octx.stroke();
+  // label
+  octx.shadowBlur=0; octx.fillStyle=col; octx.font="bold 16px monospace";
+  octx.fillText("SUBJECT-01", bx-pad, by-pad*1.4-8);
+  octx.restore();
+}
+function roundRect(c,x,y,w,h,r){c.beginPath();c.moveTo(x+r,y);c.arcTo(x+w,y,x+w,y+h,r);c.arcTo(x+w,y+h,x,y+h,r);c.arcTo(x,y+h,x,y,r);c.arcTo(x,y,x+w,y,r);c.closePath();}
+const cssCache={}; function getCss(v){return cssCache[v]||(cssCache[v]=getComputedStyle(document.documentElement).getPropertyValue(v).trim());}
+
+// ---------- MAIN LOOP ----------
+let lastVideoT=-1;
+function loop(){
+  raf=requestAnimationFrame(loop);
+  if(!landmarker || video.readyState<2) return;
+  const now=performance.now();
+  if(video.currentTime===lastVideoT) return; lastVideoT=video.currentTime;
+
+  let result;
+  try{ result=landmarker.detectForVideo(video, now); }catch(e){ return; }
+  const a=analyze(result);
+
+  // timing
+  const dt = S.lastT? now-S.lastT : 0; S.lastT=now;
+  S.totalMs += dt;
+  if(a.ok) S.focusedMs += dt;
+
+  // away state machine
+  if(!a.ok){
+    if(!S.away){ S.away=true; S.awayStart=now; }
+  } else {
+    if(S.away){ S.away=false; clearAlert(); }
+  }
+  const awayDur = S.away ? (now-S.awayStart)/1000 : 0;
+
+  // trigger alert after delay threshold
+  if(S.away && awayDur>=S.delaySec && !S.alerting){
+    triggerAlert(a.reason || "Потеря фокуса");
+  }
+
+  // instantaneous focus 0..100
+  S.focus = Math.round(100 * (S.d.presence * (0.4*S.d.gaze + 0.4*S.d.head + 0.2*1)));
+  if(!a.ok) S.focus = Math.min(S.focus, S.away? Math.max(0,60-awayDur*25):60);
+  // smoothed score
+  S.score += (S.focus - S.score)*0.18;
+  S.d.stability = Math.max(0, Math.min(1, S.score/100));
+
+  render(a, awayDur);
+}
+
+function triggerAlert(reason){
+  S.alerting=true; S.flags++; S.distractions++; S.lastFlagType=reason;
+  $("#flash").classList.add("on");
+  if(S.sound) beep();
+  addEvent("bad", reason, snapshot());
+}
+function clearAlert(){
+  if(S.alerting){ S.alerting=false; $("#flash").classList.remove("on"); addEvent("ok","Фокус восстановлен"); }
+}
+
+// ---------- RENDER ----------
+const verdict=$("#verdict"), vbadge=$("#vbadge");
+function render(a, awayDur){
+  // detector bars
+  for(const d of DETS){
+    const v=Math.round((S.d[d.key]??0)*100);
+    const bar=$("#bar-"+d.key), pct=$("#pct-"+d.key), row=$("#row-"+d.key);
+    bar.style.width=v+"%"; pct.textContent=v+"%";
+    row.classList.toggle("alarm", v<45);
+  }
+  // HUD
+  const sc=Math.round(S.score);
+  $("#hFocus").textContent=sc;
+  $("#ringTxt").textContent=S.focus;
+  const ring=$("#ring"); ring.style.strokeDashoffset = 264-(264*S.focus/100);
+  let risk="НИЗКИЙ",rc=getCss('--green');
+  if(S.alerting){risk="ТРЕВОГА";rc=getCss('--red');}
+  else if(!a.ok){risk="СРЕДНИЙ";rc=getCss('--amber');}
+  $("#hRisk").textContent=risk; $("#hRisk").style.color=rc;
+  $("#hFlags").textContent=S.flags;
+  ring.style.stroke = S.alerting?getCss('--red'):(a.ok?getCss('--green'):getCss('--amber'));
+
+  // verdict banner
+  verdict.className="verdict"+(S.alerting?" bad":(a.ok?"":" warn"));
+  if(S.alerting) verdict.textContent="⚠ "+(S.lastFlagType.toUpperCase());
+  else if(!a.ok) verdict.textContent="ВНИМАНИЕ СНИЖЕНО";
+  else verdict.textContent="✓ В ФОКУСЕ";
+
+  // video badges
+  const tags=[];
+  if(S.d.presence<0.5) tags.push(['bad','НЕТ ЛИЦА']);
+  else{
+    tags.push(['','GAZE '+Math.round(S.d.gaze*100)+'%']);
+    tags.push(['','HEAD '+Math.round(S.d.head*100)+'%']);
+    if(S.away) tags.push(['warn','AWAY '+awayDur.toFixed(1)+'s']);
+  }
+  vbadge.innerHTML=tags.map(([c,t])=>`<span class="tag ${c}">${t}</span>`).join("");
+
+  // metrics
+  $("#mTime").textContent=fmt(S.totalMs);
+  const fp = S.totalMs? Math.round(100*S.focusedMs/S.totalMs):100;
+  $("#mFocusPct").textContent=fp+"%";
+  $("#mDistract").textContent=S.distractions;
+}
+function fmt(ms){const s=Math.floor(ms/1000);return String(Math.floor(s/60)).padStart(2,'0')+":"+String(s%60).padStart(2,'0');}
+
+// ---------- EVENT FEED + EVIDENCE ----------
+const feed=$("#feed");
+function snapshot(){
+  const c=document.createElement("canvas"); c.width=240;c.height=180;
+  const x=c.getContext("2d"); x.translate(c.width,0);x.scale(-1,1); // mirror
+  x.drawImage(video,0,0,c.width,c.height);
+  return c.toDataURL("image/jpeg",0.6);
+}
+function addEvent(type,text,img){
+  const t=new Date().toLocaleTimeString('ru-RU');
+  const ico=type==='bad'?'⚠':type==='warn'?'◐':'✓';
+  const el=document.createElement("div"); el.className="ev "+type;
+  el.innerHTML=`<div class="ico">${ico}</div>
+    <div class="txt"><b>${type==='bad'?'ФЛАГ ВНИМАНИЯ':type==='ok'?'НОРМА':'ПРЕДУПРЕЖДЕНИЕ'}</b><p>${text}</p></div>
+    ${img?`<img src="${img}" title="Открыть доказательство"/>`:''}
+    <div class="ts">${t}</div>`;
+  if(img){ el.querySelector("img").onclick=()=>{ $("#lbimg").src=img; $("#lightbox").style.display="grid"; }; }
+  feed.prepend(el);
+  while(feed.children.length>40) feed.lastChild.remove();
+}
+$("#lightbox").onclick=()=>$("#lightbox").style.display="none";
+
+// ---------- SOUND ----------
+let actx=null;
+function beep(){
+  try{ actx=actx||new (window.AudioContext||window.webkitAudioContext)();
+    const o=actx.createOscillator(),g=actx.createGain();
+    o.connect(g);g.connect(actx.destination);o.type="square";o.frequency.value=660;
+    g.gain.setValueAtTime(0.001,actx.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.25,actx.currentTime+0.02);
+    g.gain.exponentialRampToValueAtTime(0.001,actx.currentTime+0.4);
+    o.start();o.stop(actx.currentTime+0.4);
+  }catch(e){}
+}
+
+// ---------- CONTROLS ----------
+$("#sDelay").oninput=e=>{S.delaySec=+e.target.value;$("#vDelay").textContent=e.target.value+"s";};
+$("#sTol").oninput=e=>{S.tol=+e.target.value/100;
+  $("#vTol").textContent=S.tol<0.34?"строго":S.tol<0.67?"средне":"мягко";};
+$("#soundBtn").onclick=e=>{S.sound=!S.sound;e.target.textContent=S.sound?"🔊 ЗВУК: ВКЛ":"🔇 ЗВУК: ВЫКЛ";};
+$("#resetBtn").onclick=()=>{
+  S.focusedMs=S.totalMs=0;S.distractions=S.flags=0;S.score=100;S.focus=100;
+  feed.innerHTML="";addEvent("ok","Сессия сброшена");
+};
+
+// ---------- START ----------
+$("#startBtn").onclick=async()=>{
+  $("#startBtn").disabled=true; $("#startBtn").textContent="ИНИЦИАЛИЗАЦИЯ…";
+  try{
+    await initCV();
+    await startCam();
+    S.running=true; S.sessionStart=performance.now(); S.lastT=performance.now();
+    $("#liveDot").classList.add("live"); $("#liveTxt").textContent="LIVE";
+    addEvent("ok","Система запущена · детекторы активны");
+    $("#boot").classList.add("hide");
+    loop();
+  }catch(err){
+    blog("ОШИБКА: "+err.message);
+    $("#startBtn").disabled=false; $("#startBtn").textContent="▶ ПОВТОРИТЬ";
+    alert("Не удалось запустить камеру:\n"+err.message+"\n\nПроверь, что дал доступ к камере и открыл по https:// или localhost.");
+  }
+};
+</script>
+</body>
+</html>
